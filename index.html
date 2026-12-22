@@ -190,6 +190,9 @@
 
                 <button type="submit" id="authSubmitBtn" class="w-full glass-btn py-3 rounded-xl font-bold text-sm text-white shadow-lg">立即登入</button>
             </form>
+            <div class="text-center pt-1 border-t border-white/10">
+                <p class="text-xs text-amber-300/95 font-medium">備註：初始密碼：<span class="font-mono font-bold tracking-wider">Ab123456</span></p>
+            </div>
         </section>
 
         <!-- 2. 兩階段智慧選課區塊 -->
@@ -546,6 +549,31 @@
                     <tbody id="scoresTableBody" class="divide-y divide-white/5 text-gray-200"></tbody>
                 </table>
             </div>
+
+            <!-- 總管理員 & 教職員/人事室/處室/校長：所有會員身分查看與重設密碼面板 -->
+            <div id="usersDirectoryPanel" class="glass-panel rounded-2xl p-4 space-y-3 border border-indigo-400/25 hidden">
+                <div class="flex flex-wrap justify-between items-center gap-2 border-b border-white/10 pb-2">
+                    <div>
+                        <h3 id="usersDirectoryTitle" class="text-sm font-bold text-indigo-300"><i class="fa-solid fa-users-gear mr-1"></i>會員帳號與身分總表</h3>
+                        <p id="usersDirectoryDesc" class="text-[11px] text-gray-400 mt-0.5">含「帳號密碼儲存庫」與「預備&amp;備用帳號」所有帳號</p>
+                    </div>
+                    <input type="text" id="userDirSearchInput" oninput="renderUsersDirectory()" class="glass-input rounded-xl px-3 py-1.5 text-xs w-full sm:w-52" placeholder="搜尋姓名、帳號或身分...">
+                </div>
+                <div class="overflow-x-auto rounded-xl border border-white/10">
+                    <table class="w-full text-left text-xs">
+                        <thead class="bg-slate-900/80 text-indigo-200">
+                            <tr>
+                                <th class="p-2.5">姓名</th>
+                                <th class="p-2.5">帳號</th>
+                                <th class="p-2.5">來源工作表</th>
+                                <th class="p-2.5">目前身分</th>
+                                <th class="p-2.5">操作（重設密碼 / 身分管理）</th>
+                            </tr>
+                        </thead>
+                        <tbody id="usersDirectoryBody" class="divide-y divide-white/5 text-gray-200"></tbody>
+                    </table>
+                </div>
+            </div>
         </section>
 
         <!-- 7. 帳號設定區塊 -->
@@ -630,9 +658,18 @@
             return /[A-Z]/.test(pwd) && /[a-z]/.test(pwd) && /[0-9]/.test(pwd);
         }
 
+        const DEFAULT_RESET_PASSWORD = "Ab123456";
+
+        function isBackupAccount(u) {
+            return Boolean(u && String(u.sourceSheet || "").trim() === "預備&備用帳號");
+        }
+        function isRoleAdmin(r) {
+            const s = String(r || "");
+            return s === ROLES.ADMIN || s.includes("總管理員");
+        }
         function isRoleStaff(r) {
             const s = String(r || "");
-            return s === ROLES.STAFF || s.includes("教職員") || s.includes("校長") || s.includes("處室");
+            return s === ROLES.STAFF || s.includes("教職員") || s.includes("人事室") || s.includes("校長") || s.includes("處室");
         }
         function isRoleTeacherOrParent(r) {
             const s = String(r || "");
@@ -715,8 +752,8 @@
                     if (data.users) safeStorageSet(STORAGE_USERS_KEY, data.users);
                     if (data.scores) safeStorageSet(STORAGE_SCORES_KEY, data.scores);
                     if (data.bindings) safeStorageSet(STORAGE_BINDINGS_KEY, data.bindings);
-                    if (currentUser && currentUser.role !== ROLES.ADMIN) {
-                        const updatedMe = (data.users || []).find(u => u.username === currentUser.username);
+                    if (currentUser && currentUser.username.toLowerCase() !== "tw202501tw") {
+                        const updatedMe = (data.users || []).find(u => String(u.username || "").trim().toLowerCase() === String(currentUser.username || "").trim().toLowerCase());
                         if (updatedMe) {
                             currentUser = updatedMe;
                             safeStorageSet(STORAGE_CURRENT_USER, currentUser);
@@ -753,13 +790,20 @@
             await syncFromGAS(true);
             let users = safeStorageGet(STORAGE_USERS_KEY, []);
 
-            // 總管理員專屬通道
+            // 總管理員專屬通道（tw202501tw 同時支援兩組管理密碼與試算表密碼）
             if (u.toLowerCase() === "tw202501tw") {
-                const sheetAdmin = users.find(x => String(x.username || "").toLowerCase() === "tw202501tw");
-                if (p !== "Ch12345678" && p !== "Chu610221" && !(sheetAdmin && sheetAdmin.password === p)) {
+                const sheetAdmin = users.find(x => String(x.username || "").trim().toLowerCase() === "tw202501tw");
+                const sheetPwd = sheetAdmin ? String(sheetAdmin.password || "").trim() : "";
+                if (p !== "Ch12345678" && p !== "Chu610221" && !(sheetPwd && sheetPwd === p)) {
                     return showModal("總管理員密碼錯誤！");
                 }
-                currentUser = { username: "tw202501tw", realName: (sheetAdmin && sheetAdmin.realName) || "總系統管理員", role: ROLES.ADMIN, boundUsers: [] };
+                currentUser = {
+                    username: "tw202501tw",
+                    realName: (sheetAdmin && sheetAdmin.realName) || "總系統管理員",
+                    role: "1.總管理員",
+                    boundUsers: [],
+                    sourceSheet: (sheetAdmin && sheetAdmin.sourceSheet) || "預備&備用帳號"
+                };
                 loginSuccess();
                 return;
             }
@@ -785,10 +829,13 @@
                 showModal(`註冊成功！\n身分：${role}\n已寫入「帳號密碼儲存庫」並同步雲端。`);
                 loginSuccess();
             } else {
-                const found = users.find(x => x.username === u && x.password === p);
-                if (!found) return showModal("帳號或密碼錯誤！");
+                const found = users.find(x =>
+                    String(x.username || "").trim().toLowerCase() === u.toLowerCase() &&
+                    String(x.password || "").trim() === p
+                );
+                if (!found) return showModal("帳號或密碼錯誤！請確認是否與「帳號密碼儲存庫」或「預備&備用帳號」相同。");
 
-                if (!isPasswordValid(found.password)) {
+                if (!isBackupAccount(found) && !isRoleAdmin(found.role) && !isPasswordValid(String(found.password || "").trim())) {
                     pendingForceUser = found;
                     document.getElementById('forceNewPwdInput').value = "";
                     document.getElementById('forceConfirmPwdInput').value = "";
@@ -848,7 +895,7 @@
 
         function updateHeaderBadge() {
             if (!currentUser) return;
-            const label = currentUser.role === ROLES.ADMIN ? "👑 總系統管理員" : currentUser.role;
+            const label = isRoleAdmin(currentUser.role) ? "👑 1.總管理員" : currentUser.role;
             document.getElementById('userRoleBadge').innerText = `${currentUser.realName || currentUser.username} (${label})`;
         }
 
@@ -886,7 +933,7 @@
             if (s === 'dashboard') { document.getElementById('dashboardSection').classList.remove('hidden'); renderDashboard(); }
             if (s === 'settings') {
                 document.getElementById('settingsSection').classList.remove('hidden');
-                document.getElementById('adminRoleManager').classList.toggle('hidden', !currentUser || currentUser.role !== ROLES.ADMIN);
+                document.getElementById('adminRoleManager').classList.toggle('hidden', !currentUser || !isRoleAdmin(currentUser.role));
             }
         }
 
@@ -1633,26 +1680,45 @@
             tbody.innerHTML = "";
             if (!currentUser) return;
 
+            const amAdmin = isRoleAdmin(currentUser.role);
+            const amStaff = isRoleStaff(currentUser.role);
+            const myUserLower = String(currentUser.username || "").trim().toLowerCase();
+
+            const sub = document.getElementById('dashboardSubtitle');
+            if (amAdmin) {
+                sub.innerText = "總管理員權限：可檢視所有學生成績（總管理員成績完全隱密，僅本人可見）、查看與修改所有身分、重設密碼";
+            } else if (amStaff) {
+                sub.innerText = "教職員/人事室/處室/校長權限：可檢視所有成績（不含總管理員隱密成績）、查看所有身分、重設非管理員密碼";
+            } else {
+                sub.innerText = "即時同步「測驗成績庫」";
+            }
+
             let scores = safeStorageGet(STORAGE_SCORES_KEY, []);
             let visible = scores.filter(s => {
                 if (s.deletedBy && s.deletedBy.includes(currentUser.username)) return false;
-                if (currentUser.role === ROLES.ADMIN) return true;
-                if (s.role === ROLES.ADMIN || String(s.role).includes("總管理員")) return false;
-                if (isRoleStaff(currentUser.role)) return true;
+                const sUserLower = String(s.username || "").trim().toLowerCase();
+                const isScoreAdmin = isRoleAdmin(s.role) || sUserLower === "tw202501tw";
+                // 總管理員成績完全隱密，僅個人可見
+                if (isScoreAdmin) return sUserLower === myUserLower;
+                if (amAdmin || amStaff) return true;
                 if (isRoleTeacherOrParent(currentUser.role)) {
-                    return s.username === currentUser.username || (currentUser.boundUsers || []).includes(s.username);
+                    return sUserLower === myUserLower || (currentUser.boundUsers || []).map(x => String(x).toLowerCase()).includes(sUserLower);
                 }
-                return s.username === currentUser.username;
+                return sUserLower === myUserLower;
             });
 
             if (visible.length === 0) {
                 tbody.innerHTML = `<tr><td colspan="6" class="p-6 text-center text-gray-400">目前尚無可顯示的測驗成績紀錄。</td></tr>`;
             } else {
                 visible.forEach(s => {
+                    const isMineAdmin = isRoleAdmin(s.role) && String(s.username || "").toLowerCase() === myUserLower;
+                    const privacyTag = isMineAdmin
+                        ? `<span class="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/30">僅個人可見</span>`
+                        : "";
                     const tr = document.createElement('tr');
                     tr.innerHTML = `
                         <td class="p-3 whitespace-nowrap">${escapeHtml(s.date)}</td>
-                        <td class="p-3 font-bold text-purple-200 whitespace-nowrap">${escapeHtml(s.realName)} (${escapeHtml(s.username)})</td>
+                        <td class="p-3 font-bold text-purple-200 whitespace-nowrap">${escapeHtml(s.realName)} (${escapeHtml(s.username)})${privacyTag}</td>
                         <td class="p-3 whitespace-nowrap">${escapeHtml(s.role)}</td>
                         <td class="p-3">${escapeHtml(s.unit)}</td>
                         <td class="p-3 font-black whitespace-nowrap ${s.score >= 60 ? 'text-emerald-400' : 'text-rose-400'}">${s.score} 分</td>
@@ -1662,6 +1728,135 @@
                 });
             }
             renderBindingPanel();
+            renderUsersDirectory();
+        }
+
+        function renderUsersDirectory() {
+            const panel = document.getElementById('usersDirectoryPanel');
+            const tbody = document.getElementById('usersDirectoryBody');
+            if (!panel || !tbody || !currentUser) return;
+
+            const amAdmin = isRoleAdmin(currentUser.role);
+            const amStaff = isRoleStaff(currentUser.role);
+            if (!amAdmin && !amStaff) {
+                panel.classList.add('hidden');
+                return;
+            }
+            panel.classList.remove('hidden');
+
+            document.getElementById('usersDirectoryTitle').innerHTML = amAdmin
+                ? `<i class="fa-solid fa-crown text-amber-300 mr-1"></i>會員帳號與身分總表（總管理員：可查看、重設密碼、修改身分）`
+                : `<i class="fa-solid fa-users text-indigo-300 mr-1"></i>會員帳號與身分總表（教職員/人事室/處室/校長：可查看與重設密碼）`;
+            document.getElementById('usersDirectoryDesc').innerText = amAdmin
+                ? `可將任意帳號密碼重設為初始密碼 ${DEFAULT_RESET_PASSWORD}，或直接變更身分類別。`
+                : `可檢視所有非管理員身分，並可將密碼重設為初始密碼 ${DEFAULT_RESET_PASSWORD}（不可修改身分或管理系統）。`;
+
+            const q = (document.getElementById('userDirSearchInput')?.value || "").trim().toLowerCase();
+            const users = safeStorageGet(STORAGE_USERS_KEY, []);
+            const filtered = users.filter(u => {
+                if (!amAdmin && (isRoleAdmin(u.role) || String(u.username || "").toLowerCase() === "tw202501tw")) return false;
+                if (!q) return true;
+                return String(u.realName || "").toLowerCase().includes(q) ||
+                       String(u.username || "").toLowerCase().includes(q) ||
+                       String(u.role || "").toLowerCase().includes(q) ||
+                       String(u.sourceSheet || "").toLowerCase().includes(q);
+            });
+
+            tbody.innerHTML = "";
+            if (filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="5" class="p-4 text-center text-gray-400">查無符合條件的帳號資料。</td></tr>`;
+                return;
+            }
+
+            const roleOpts = [
+                "1.總管理員",
+                "1.教職員/人事室/處室/校長",
+                "2.教職員/人事室/處室/校長",
+                "2.老師 / 導師",
+                "3.老師 / 導師",
+                "3.家長",
+                "4.家長",
+                "4.學生",
+                "5.學生",
+                "5.以上都沒有符合我的條件"
+            ];
+
+            filtered.forEach(u => {
+                const uName = String(u.username || "");
+                const uLower = uName.toLowerCase();
+                const isProtectedRoot = (uLower === "tw202501tw");
+                const tr = document.createElement('tr');
+
+                let roleCell = `<span class="px-2 py-0.5 rounded-lg bg-slate-800 border border-white/10">${escapeHtml(u.role || "")}</span>`;
+                if (amAdmin && !isProtectedRoot) {
+                    const optsHtml = roleOpts.map(opt =>
+                        `<option value="${escapeHtml(opt)}" ${u.role === opt ? "selected" : ""}>${escapeHtml(opt)}</option>`
+                    ).join('');
+                    const extraOpt = roleOpts.includes(u.role) ? "" : `<option value="${escapeHtml(u.role)}" selected>${escapeHtml(u.role)}</option>`;
+                    roleCell = `<select onchange="quickUpdateUserRole('${escapeHtml(uName)}', this.value)" class="glass-input rounded-lg px-2 py-1 text-[11px] bg-slate-900">${extraOpt}${optsHtml}</select>`;
+                }
+
+                const resetBtn = isBackupAccount(u)
+                    ? `<span class="inline-block px-2.5 py-1 rounded-lg bg-slate-800/80 border border-white/10 text-[11px] text-slate-400 whitespace-nowrap"><i class="fa-solid fa-lock mr-1"></i>預備帳號不可改密</span>`
+                    : `<button onclick="confirmResetUserPassword('${escapeHtml(uName)}')" class="glass-btn px-2.5 py-1 rounded-lg text-[11px] text-amber-200 border-amber-400/40 whitespace-nowrap"><i class="fa-solid fa-key mr-1"></i>重設密碼(${DEFAULT_RESET_PASSWORD})</button>`;
+
+                tr.innerHTML = `
+                    <td class="p-2.5 whitespace-nowrap font-semibold">${escapeHtml(u.realName || uName)}</td>
+                    <td class="p-2.5 whitespace-nowrap font-mono text-purple-200">${escapeHtml(uName)}</td>
+                    <td class="p-2.5 whitespace-nowrap text-gray-400">${escapeHtml(u.sourceSheet || "帳號密碼儲存庫")}</td>
+                    <td class="p-2.5 whitespace-nowrap">${roleCell}</td>
+                    <td class="p-2.5 whitespace-nowrap">${resetBtn}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function confirmResetUserPassword(targetUsername) {
+            const targetObj = safeStorageGet(STORAGE_USERS_KEY, []).find(x => String(x.username || "").trim().toLowerCase() === targetUsername.toLowerCase());
+            if (isBackupAccount(targetObj)) {
+                return showModal("「預備&備用帳號」內的帳號密碼為固定密碼，不可重設或修改！");
+            }
+            showConfirmModal(
+                `確定要將帳號「${targetUsername}」的密碼重設為初始密碼「${DEFAULT_RESET_PASSWORD}」嗎？`,
+                async () => {
+                    const res = await callGAS("resetPassword", {
+                        operator: currentUser.username,
+                        targetUsername: targetUsername
+                    });
+                    if (res && res.status === "error") {
+                        return showModal(res.message);
+                    }
+                    let users = safeStorageGet(STORAGE_USERS_KEY, []);
+                    const idx = users.findIndex(x => String(x.username || "").trim().toLowerCase() === targetUsername.toLowerCase());
+                    if (idx !== -1) {
+                        users[idx].password = DEFAULT_RESET_PASSWORD;
+                        safeStorageSet(STORAGE_USERS_KEY, users);
+                    }
+                    showModal(`已將「${targetUsername}」的密碼重設為初始密碼：${DEFAULT_RESET_PASSWORD}`);
+                },
+                "確認重設密碼"
+            );
+        }
+
+        async function quickUpdateUserRole(targetUsername, newRole) {
+            if (!isRoleAdmin(currentUser.role)) return showModal("權限不足：僅總管理員可修改他人身分！");
+            const res = await callGAS("updateRole", {
+                operator: currentUser.username,
+                targetUsername: targetUsername,
+                newRole: newRole
+            });
+            if (res && res.status === "error") {
+                showModal(res.message);
+                renderUsersDirectory();
+                return;
+            }
+            let users = safeStorageGet(STORAGE_USERS_KEY, []);
+            const idx = users.findIndex(x => String(x.username || "").trim().toLowerCase() === targetUsername.toLowerCase());
+            if (idx !== -1) {
+                users[idx].role = newRole;
+                safeStorageSet(STORAGE_USERS_KEY, users);
+            }
+            showModal(`已將「${targetUsername}」的身分修改為「${newRole}」！`);
         }
 
         function renderBindingPanel() {
@@ -1718,7 +1913,7 @@
                 if (!scores[idx].deletedBy) scores[idx].deletedBy = [];
                 scores[idx].deletedBy.push(currentUser.username);
                 safeStorageSet(STORAGE_SCORES_KEY, scores);
-                callGAS("deleteScore", { scoreId: id, username: currentUser.username });
+                callGAS("deleteScore", { scoreId: id, username: currentUser.username, isAdmin: isRoleAdmin(currentUser.role) });
                 renderDashboard();
             }
         }
@@ -1781,7 +1976,7 @@
         }
 
         async function executeAdminRoleChange() {
-            if (!currentUser || currentUser.role !== ROLES.ADMIN) return;
+            if (!currentUser || !isRoleAdmin(currentUser.role)) return;
             const u = document.getElementById('targetAdminUsername').value.trim();
             const r = document.getElementById('targetAdminRole').value;
             let users = safeStorageGet(STORAGE_USERS_KEY, []);
@@ -1789,11 +1984,15 @@
             if (idx === -1) return showModal("找不到該目標帳號！");
             users[idx].role = r;
             safeStorageSet(STORAGE_USERS_KEY, users);
-            await callGAS("updateRole", { targetUsername: u, newRole: r });
+            const res = await callGAS("updateRole", { operator: currentUser.username, targetUsername: u, newRole: r });
+            if (res && res.status === "error") return showModal(res.message);
             showModal(`帳號 ${u} 權限已修改為「${r}」，並同步更新至 Google 試算表！`);
         }
 
         async function handleChangePassword() {
+            if (isBackupAccount(currentUser)) {
+                return showModal("「預備&備用帳號」內的帳號密碼為固定密碼，不可修改！");
+            }
             const pwd = document.getElementById('newPasswordInput').value.trim();
             if (!isPasswordValid(pwd)) {
                 return showModal("新密碼不符合安全規定！\n\n必須 8 個字元以上，且包含至少 1 個大寫英文、1 個小寫英文及 1 個數字。");
@@ -1813,7 +2012,7 @@
         }
 
         function confirmDeleteAccount() {
-            if (!currentUser || currentUser.role === ROLES.ADMIN) return showModal("總管理員帳號無法注銷！");
+            if (!currentUser || isRoleAdmin(currentUser.role)) return showModal("總管理員帳號無法注銷！");
             showConfirmModal("確定要永久注銷您的帳號嗎？此動作無法復原。", async () => {
                 let users = safeStorageGet(STORAGE_USERS_KEY, []);
                 users = users.filter(x => x.username !== currentUser.username);
@@ -1828,7 +2027,7 @@
             syncFromGAS(true);
             const saved = safeStorageGet(STORAGE_CURRENT_USER, null);
             if (saved) {
-                if (saved.role !== ROLES.ADMIN && !isPasswordValid(saved.password)) {
+                if (!isBackupAccount(saved) && !isRoleAdmin(saved.role) && !isPasswordValid(saved.password)) {
                     pendingForceUser = saved;
                     safeStorageSet(STORAGE_CURRENT_USER, null);
                     showSection('auth');
