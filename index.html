@@ -74,10 +74,10 @@
             100% { transform: scale(1); opacity: 1; }
         }
         .pop-in { animation: popIn 0.22s ease-out; }
+
     </style>
 </head>
 <body class="p-2 sm:p-4 w-full max-w-5xl mx-auto">
-
     <!-- 自訂提示彈出視窗 -->
     <div id="modalContainer" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm hidden">
         <div class="glass-panel rounded-2xl p-6 max-w-sm w-full border border-purple-500/30 text-center space-y-4 pop-in">
@@ -133,12 +133,12 @@
             </div>
         </div>
         <div class="flex items-center gap-2 flex-wrap">
-            <button onclick="showSection('courseSelect')" class="glass-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium"><i class="fa-solid fa-book-open mr-1"></i>智慧選課</button>
-            <button onclick="startStudyMode()" class="glass-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium"><i class="fa-solid fa-brain mr-1"></i>單字文法館</button>
-            <button onclick="startSpellingMode()" class="glass-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium text-emerald-200 border-emerald-400/30"><i class="fa-solid fa-keyboard mr-1"></i>拼字練習</button>
-            <button onclick="showSection('dashboard')" class="glass-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium"><i class="fa-solid fa-chart-line mr-1"></i>成績與後台</button>
-            <button onclick="showSection('settings')" class="glass-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium"><i class="fa-solid fa-gear mr-1"></i>帳號設定</button>
-            <button onclick="handleLogout()" class="glass-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium text-rose-300 hover:text-rose-100"><i class="fa-solid fa-right-from-bracket mr-1"></i>登出</button>
+            <button onclick="showSection('courseSelect')" class="glass-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium"><i class="fa-solid fa-book-open mr-1"></i><span id="navBtnCourse">智慧選課</span></button>
+            <button onclick="startStudyMode()" class="glass-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium"><i class="fa-solid fa-brain mr-1"></i><span id="navBtnStudy">單字文法館</span></button>
+            <button onclick="startSpellingMode()" class="glass-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium text-emerald-200 border-emerald-400/30"><i class="fa-solid fa-keyboard mr-1"></i><span id="navBtnSpelling">拼字練習</span></button>
+            <button onclick="showSection('dashboard')" class="glass-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium"><i class="fa-solid fa-chart-line mr-1"></i><span id="navBtnDash">成績與後台</span></button>
+            <button onclick="showSection('settings')" class="glass-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium"><i class="fa-solid fa-gear mr-1"></i><span id="navBtnSettings">帳號設定</span></button>
+            <button onclick="handleLogout()" class="glass-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium text-rose-300 hover:text-rose-100"><i class="fa-solid fa-right-from-bracket mr-1"></i><span id="navBtnLogout">登出</span></button>
         </div>
     </header>
 
@@ -191,7 +191,7 @@
                 <button type="submit" id="authSubmitBtn" class="w-full glass-btn py-3 rounded-xl font-bold text-sm text-white shadow-lg">立即登入</button>
             </form>
             <div class="text-center pt-1 border-t border-white/10">
-                <p class="text-xs text-amber-300/95 font-medium">備註：初始密碼：<span class="font-mono font-bold tracking-wider">Ab123456</span></p>
+                <p class="text-xs text-amber-300/95 font-medium"><span id="initPwdNoteLabel">備註：初始密碼：</span><span class="font-mono font-bold tracking-wider">Ab123456</span></p>
             </div>
         </section>
 
@@ -310,13 +310,13 @@
 
             <div class="flex flex-wrap justify-center gap-3 pt-3">
                 <button onclick="startStudyMode()" class="glass-btn px-6 py-3 rounded-2xl font-bold text-sm text-indigo-200">
-                    <i class="fa-solid fa-book-reader mr-2"></i>進入單字/文法館
+                    <i class="fa-solid fa-book-reader mr-2"></i><span id="actionBtnStudyText">進入單字/文法館</span>
                 </button>
                 <button onclick="startQuizMode()" class="glass-btn px-7 py-3 rounded-2xl font-bold text-sm text-purple-100 shadow-lg">
-                    <i class="fa-solid fa-list-check mr-2"></i>開始選擇題測驗
+                    <i class="fa-solid fa-list-check mr-2"></i><span id="actionBtnQuizText">開始選擇題測驗</span>
                 </button>
                 <button onclick="startSpellingMode()" class="glass-btn px-7 py-3 rounded-2xl font-bold text-sm text-emerald-100 border-emerald-400/40 bg-emerald-600/25 shadow-lg">
-                    <i class="fa-solid fa-keyboard mr-2"></i>開始拼字練習（打單字遊戲）
+                    <i class="fa-solid fa-keyboard mr-2"></i><span id="actionBtnSpellText">開始拼字練習（打單字遊戲）</span>
                 </button>
             </div>
         </section>
@@ -661,7 +661,7 @@
         const DEFAULT_RESET_PASSWORD = "Ab123456";
 
         function isBackupAccount(u) {
-            return Boolean(u && String(u.sourceSheet || "").trim() === "預備&備用帳號");
+            return Boolean(u && (u.isBackupAccount === true || String(u.sourceSheet || "").trim() === "預備&備用帳號"));
         }
         function isRoleAdmin(r) {
             const s = String(r || "");
@@ -744,11 +744,16 @@
             }
         }
 
+        let lastSyncOk = false;
+        let lastSyncError = "";
+
         async function syncFromGAS(silent = false) {
             try {
-                const res = await fetch(`${GAS_API_URL}?action=getAllData&scoreSheet=${encodeURIComponent(SCORE_SHEET_NAME)}`);
+                const res = await fetch(`${GAS_API_URL}?action=getAllData&scoreSheet=${encodeURIComponent(SCORE_SHEET_NAME)}&_t=${Date.now()}`, { cache: "no-store" });
                 const data = await res.json();
                 if (data.status === "success") {
+                    lastSyncOk = true;
+                    lastSyncError = "";
                     if (data.users) safeStorageSet(STORAGE_USERS_KEY, data.users);
                     if (data.scores) safeStorageSet(STORAGE_SCORES_KEY, data.scores);
                     if (data.bindings) safeStorageSet(STORAGE_BINDINGS_KEY, data.bindings);
@@ -766,6 +771,8 @@
                     if (!silent) showModal("已成功從 Google 雲端試算表同步最新資料！");
                 }
             } catch (e) {
+                lastSyncOk = false;
+                lastSyncError = String(e || "連線失敗");
                 if (!silent) showModal("無法連線至 Google 雲端，目前使用本機快取資料。");
             }
         }
@@ -829,20 +836,26 @@
                 showModal(`註冊成功！\n身分：${role}\n已寫入「帳號密碼儲存庫」並同步雲端。`);
                 loginSuccess();
             } else {
+                const cleanVal = (v) => String(v || "").replace(/[\u200B-\u200D\uFEFF\u3000]/g, "").trim();
+                const userMatch = users.find(x => cleanVal(x.username).toLowerCase() === cleanVal(u).toLowerCase());
                 const found = users.find(x =>
-                    String(x.username || "").trim().toLowerCase() === u.toLowerCase() &&
-                    String(x.password || "").trim() === p
+                    cleanVal(x.username).toLowerCase() === cleanVal(u).toLowerCase() &&
+                    cleanVal(x.password) === cleanVal(p)
                 );
-                if (!found) return showModal("帳號或密碼錯誤！請確認是否與「帳號密碼儲存庫」或「預備&備用帳號」相同。");
-
-                if (!isBackupAccount(found) && !isRoleAdmin(found.role) && !isPasswordValid(String(found.password || "").trim())) {
-                    pendingForceUser = found;
-                    document.getElementById('forceNewPwdInput').value = "";
-                    document.getElementById('forceConfirmPwdInput').value = "";
-                    document.getElementById('forcePwdErrorText').classList.add('hidden');
-                    document.getElementById('forcePasswordModal').classList.remove('hidden');
-                    return;
+                if (!found) {
+                    if (!lastSyncOk && users.length === 0) {
+                        return showModal("無法連線到 Google 雲端試算表，請確認網路與 Apps Script 部署權限已設為「所有人」。");
+                    }
+                    if (users.length === 0) {
+                        return showModal("雲端目前回傳 0 筆帳號！請確認 Google Apps Script 已貼上最新版「程式碼.gs」並選擇「部署 → 管理部署作業 → 建立新版本」。");
+                    }
+                    if (userMatch) {
+                        return showModal(`已找到帳號「${cleanVal(u)}」（來源：${userMatch.sourceSheet || "試算表"}），但密碼不符，請確認大小寫或空白。`);
+                    }
+                    return showModal(`在目前從雲端載入的 ${users.length} 筆帳號中找不到「${cleanVal(u)}」。\n請確認「預備&備用帳號」的工作表名稱與欄位是否正確，且 Apps Script 已重新部署為新版本。`);
                 }
+
+                // 登入時不跳出安全性強制改密視窗（預備&備用帳號密碼固定且不可修改）
                 currentUser = found;
                 loginSuccess();
             }
@@ -934,6 +947,13 @@
             if (s === 'settings') {
                 document.getElementById('settingsSection').classList.remove('hidden');
                 document.getElementById('adminRoleManager').classList.toggle('hidden', !currentUser || !isRoleAdmin(currentUser.role));
+                const isBk = isBackupAccount(currentUser);
+                const pwdIn = document.getElementById('newPasswordInput');
+                if (pwdIn) {
+                    pwdIn.disabled = isBk;
+                    pwdIn.placeholder = isBk ? "預備&備用帳號固定密碼，不可修改" : "8碼以上，含大小寫與數字";
+                    if (isBk) pwdIn.value = "";
+                }
             }
         }
 
@@ -1797,7 +1817,7 @@
                 }
 
                 const resetBtn = isBackupAccount(u)
-                    ? `<span class="inline-block px-2.5 py-1 rounded-lg bg-slate-800/80 border border-white/10 text-[11px] text-slate-400 whitespace-nowrap"><i class="fa-solid fa-lock mr-1"></i>預備帳號不可改密</span>`
+                    ? `<span class="inline-block px-2.5 py-1 rounded-lg bg-slate-800/80 border border-white/10 text-[11px] text-slate-400 whitespace-nowrap"><i class="fa-solid fa-lock mr-1"></i>預備帳號不可改密 / 不可重設</span>`
                     : `<button onclick="confirmResetUserPassword('${escapeHtml(uName)}')" class="glass-btn px-2.5 py-1 rounded-lg text-[11px] text-amber-200 border-amber-400/40 whitespace-nowrap"><i class="fa-solid fa-key mr-1"></i>重設密碼(${DEFAULT_RESET_PASSWORD})</button>`;
 
                 tr.innerHTML = `
@@ -2023,17 +2043,13 @@
             }, "確認注銷帳號");
         }
 
+        
+
         window.onload = function() {
             syncFromGAS(true);
             const saved = safeStorageGet(STORAGE_CURRENT_USER, null);
             if (saved) {
-                if (!isBackupAccount(saved) && !isRoleAdmin(saved.role) && !isPasswordValid(saved.password)) {
-                    pendingForceUser = saved;
-                    safeStorageSet(STORAGE_CURRENT_USER, null);
-                    showSection('auth');
-                    document.getElementById('forcePasswordModal').classList.remove('hidden');
-                    return;
-                }
+                // 不跳出強制改密視窗
                 currentUser = saved;
                 loginSuccess();
             } else {
